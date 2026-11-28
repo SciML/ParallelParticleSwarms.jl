@@ -189,7 +189,7 @@ end
     prob = problem(rastrigin)
     kernel(n; kw...) = ParallelSyncPSOKernel(n; backend, competitive = true, kw...)
     function step(prob, n; kw...)
-        cache = init(prob, kernel(n; kw...))
+        local cache = init(prob, kernel(n; kw...))
         before = Array(cache.particles)
         solve!(cache; maxiters = 1)
         return before, Array(cache.particles), cache
@@ -204,13 +204,18 @@ end
     @test ParallelSyncPSOKernel(10, backend, PPS.θ_default, PPS.γ_default, sqrt, 256) ==
         ParallelSyncPSOKernel(10; backend)
 
-    # Only losers move, also when costs tie; refinement also moves winners, never to worse points.
+    # Only losers move, also when costs tie; refinement improves personal bests, not positions.
     for n in (2, 3, 101, 1000), p in (prob, problem((x, p) -> one(eltype(x))))
         @test moved(step(p, n)[1:2]...) == n ÷ 2
     end
+    improved(before, after) = count(
+        i -> before[i].position == after[i].position && after[i].best_cost < before[i].best_cost,
+        eachindex(before)
+    )
     before, after, cache = step(prob, 1000; refine = 1)
-    @test moved(before, after) > 500
-    @test count(i -> after[i].cost > before[i].cost, 1:1000) <= 500
+    @test moved(before, after) == 500 && improved(before, after) > 0
+    @test all(i -> after[i].best_cost <= before[i].best_cost, 1:1000)
+    @test improved(step(prob, 1000)[1:2]...) == 0
     @test cache.refine && !init(prob, kernel(10)).refine
 
     # Pairs are reciprocal and unrestricted; one particle sits out when n is odd.

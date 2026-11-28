@@ -105,10 +105,11 @@ after each generation to compute the global best position.
     from the swarm mean instead of from its personal best and the global best. Learning
     from any better peer keeps the swarm diverse on multimodal problems.
 - `refine`: With `competitive = true`, the probability that each `init` or `reinit!` starts
-    a refinement run. The winner of each pair forms a differential point
-    `x_a + (x_b - x_c) / 2` from three sampled particles. The trial takes one randomly
-    selected coordinate from that point and each remaining coordinate from it with
-    probability 0.9. The winner accepts the trial if its cost is no greater.
+    a refinement run. In a refinement run every particle also tries `b_a + F (b_b - b_c)` of
+    three sampled personal bests, taking one random coordinate from it and each other with
+    probability `CR`, and keeps it as its personal best if the cost is no greater. `F` and
+    `CR` are drawn per trial (Cauchy around 0.65 or 1, and 0.1 or 0.95). Personal bests stay
+    spread out while the swarm converges (DEPSO, Zhang & Xie 2003).
 
 # Examples
 

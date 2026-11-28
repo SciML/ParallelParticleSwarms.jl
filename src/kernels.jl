@@ -45,16 +45,17 @@ const CSO_PHI = 0.05f0
 @inline function competitive_update(particle, i, (prev, pairs, x̄, refine, g), prob, opt)
     particle = rescore(particle, prob, g, opt, prob.f.cons)
     j = partner(i, length(prev), pairs)
-    j == 0 && return particle
-    @inbounds rival = score(prev[j], prob, g, opt, prob.f.cons)
-    if isless((rival.cost, j), (particle.cost, i))
-        S = typeof(particle.velocity)
-        particle = update_particle_state(
-            particle, prob, rival, rand_static(S), CSO_PHI, one(eltype(S)), g, opt, x̄
-        )
-        return record_best(particle)
+    if j != 0
+        @inbounds rival = score(prev[j], prob, g, opt, prob.f.cons)
+        if isless((rival.cost, j), (particle.cost, i))
+            S = typeof(particle.velocity)
+            particle = update_particle_state(
+                particle, prob, rival, rand_static(S), CSO_PHI, one(eltype(S)), g, opt, x̄
+            )
+            particle = record_best(particle)
+        end
     end
-    return refine ? refine_winner(particle, prev, prob, g, opt) : particle
+    return refine ? refine_best(particle, prev, prob, g, opt) : particle
 end
 
 # Pairs are computed per thread: a keyed Feistel permutation of 0:n-1 (cycle-walked from
@@ -87,20 +88,35 @@ end
     return Int(t) + 1
 end
 
-# Refinement runs: the winner tries a differential point and keeps it if no worse.
-@inline function refine_winner(particle, prev, prob, g, opt)
+# Refinement runs: every particle tries x_a + F (x_b - x_c) of three sampled personal bests,
+# crossed with its own best, and keeps it as its best if no worse. Bests stay spread over many
+# valleys while the swarm converges (DEPSO, Zhang & Xie 2003).
+@inline function refine_best(particle, prev, prob, g, opt)
     S = typeof(particle.position)
     T = eltype(S)
     n = length(prev)
-    pick() = @inbounds prev[min(n, unsafe_trunc(Int, rand(T) * n) + 1)].position
-    y = pick() .+ T(0.5) .* (pick() .- pick())
+    pick() = @inbounds prev[min(n, unsafe_trunc(Int, rand(T) * n) + 1)].best_position
+    F, CR = cauchy_draw(T(0.65), T(1)), cauchy_draw(T(0.1), T(0.95))
+    y = pick() .+ F .* (pick() .- pick())
     jr = min(length(S), unsafe_trunc(Int, rand(T) * length(S)) + 1)
-    take = SVector(ntuple(d -> d == jr || rand(T) < T(0.9), Val(length(S))))
+    take = SVector(ntuple(d -> d == jr || rand(T) < CR, Val(length(S))))
     trial = particle
-    @set! trial.position = min.(max.(S(ifelse.(take, y, particle.position)), prob.lb), prob.ub)
+    @set! trial.position = min.(max.(S(ifelse.(take, y, particle.best_position)), prob.lb), prob.ub)
     trial = handle_constraints(trial, prob, g, opt)
-    isless(particle.cost, trial.cost) && return particle
-    return record_best(trial)
+    isless(particle.best_cost, trial.cost) && return particle
+    @set! particle.best_position = trial.position
+    @set! particle.best_cost = trial.cost
+    return particle
+end
+
+# Cauchy(a or b, 0.1), resampled until positive and capped at 1 (as in adaptive DE).
+@inline function cauchy_draw(a::T, b::T) where {T}
+    while true
+        v = (rand(T) < T(0.5) ? a : b) + T(0.1) * tan(T(π) * (rand(T) - T(0.5)))
+        v >= one(T) && return one(T)
+        v > zero(T) && return v
+    end
+    return
 end
 
 # `isless` orders NaN last, so a finite cost replaces a NaN best.
