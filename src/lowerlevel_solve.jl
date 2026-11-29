@@ -2,6 +2,27 @@
     return max(1, min(Int(n), opt.workgroupsize))
 end
 
+competition_buffers(opt, particles) = opt.competitive ? similar(particles) : nothing
+
+# Snapshot, mean and random pairs for generation `g`; `nothing` for standard PSO.
+competition(::Nothing, particles, refine, g) = nothing
+function competition(prev, particles, refine, g)
+    copyto!(prev, particles)
+    return (prev, pairing(length(particles)), swarm_mean(particles), refine, g)
+end
+
+# Mean position, summed so that it cannot overflow: in Float64 for narrower element types,
+# otherwise relative to each coordinate's largest magnitude.
+function swarm_mean(particles)
+    S = fieldtype(eltype(particles), :position)
+    n = length(particles)
+    eltype(S) <: Union{Float16, Float32} &&
+        return S(sum(p -> Float64.(p.position), particles) ./ n)
+    scale = mapreduce(p -> abs.(p.position), (a, b) -> max.(a, b), particles; init = zero(S))
+    unit = ifelse.(isfinite.(scale) .& (scale .> 0), scale, one(eltype(S)))
+    return S(clamp.(sum(p -> p.position ./ unit, particles) ./ n, -1, 1) .* scale)
+end
+
 function vectorized_solve!(
         prob,
         gbest,
@@ -24,12 +45,13 @@ function vectorized_solve!(
         typeof(gbest),
         cld(length(gpu_particles), ws)
     )
+    buffers = competition_buffers(opt, gpu_particles)
     for i in 1:maxiters
         update_particle_kernel(
             prob,
             gpu_particles, block_particles,
             gbest,
-            w, opt;
+            w, opt, competition(buffers, gpu_particles, opt.refine, i);
             ndrange = padded_ndrange
         )
         gbest = _best_particle(block_particles)
@@ -52,12 +74,13 @@ function vectorized_solve!(
 
     update_particle_kernel = update_particle_states!(backend)
 
+    buffers = competition_buffers(opt, gpu_particles)
     for i in 1:maxiters
         update_particle_kernel(
             prob,
             gpu_particles,
             gbest,
-            w, opt;
+            w, opt, competition(buffers, gpu_particles, opt.refine, i);
             ndrange = length(gpu_particles)
         )
         best_particle = _best_particle(gpu_particles)

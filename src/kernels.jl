@@ -9,11 +9,13 @@ const PSO_C2 = 1.4962f0
 @inline rand_static(::Type{S}) where {S <: SArray} =
     S(ntuple(_ -> rand(eltype(S)), Val(length(S))))
 
-@inline function update_particle_state(particle, prob, gbest, w, c1, c2, iter, opt)
+@inline function update_particle_state(
+        particle, prob, gbest, w, c1, c2, iter, opt, pbest = particle.best_position
+    )
     updated_velocity = w .* particle.velocity .+
         c1 .* rand_static(typeof(particle.velocity)) .*
         (
-        particle.best_position -
+        pbest -
             particle.position
     ) .+
         c2 .* rand_static(typeof(particle.velocity)) .*
@@ -34,6 +36,109 @@ const PSO_C2 = 1.4962f0
         @set! particle.best_cost = particle.cost
     end
     return particle
+end
+
+# Competitive learning (Cheng & Jin, 2015): in each random pair the loser learns from the
+# winner and the swarm mean. `prev` is the generation's snapshot, so both see the same costs.
+const CSO_PHI = 0.05f0
+
+@inline function competitive_update(particle, i, (prev, pairs, x̄, refine, g), prob, opt)
+    particle = rescore(particle, prob, g, opt, prob.f.cons)
+    j = partner(i, length(prev), pairs)
+    if j != 0
+        @inbounds rival = score(prev[j], prob, g, opt, prob.f.cons)
+        if isless((rival.cost, j), (particle.cost, i))
+            S = typeof(particle.velocity)
+            particle = update_particle_state(
+                particle, prob, rival, rand_static(S), CSO_PHI, one(eltype(S)), g, opt, x̄
+            )
+            particle = record_best(particle)
+        end
+    end
+    return refine ? refine_best(particle, prev, prob, g, opt) : particle
+end
+
+# Pairs are computed per thread: a keyed Feistel permutation of 0:n-1 (cycle-walked from
+# 0:2^2h-1) gives each particle a position, and positions 2k and 2k + 1 are partners.
+pairing(n) = (ntuple(_ -> rand(UInt32), Val(4)), max(1, cld(ndigits(n - 1; base = 2), 2)))
+
+@inline _mix(x, k) = (y = (x ⊻ k) * 0x9e3779b1; y ⊻ (y >> 15))
+
+@inline function _feistel(x, keys, h, mask, inverse)
+    l, r = x >> h, x & mask
+    for k in (inverse ? reverse(keys) : keys)
+        l, r = inverse ? (r ⊻ (_mix(l, k) & mask), l) : (r, l ⊻ (_mix(r, k) & mask))
+    end
+    return (l << h) | r
+end
+
+# Partner of particle `i`, or 0 for the one left out when n is odd.
+@inline function partner(i, n, (keys, h))
+    mask = (one(UInt32) << h) - one(UInt32)
+    s = _feistel(UInt32(i - 1), keys, h, mask, false)
+    while s >= n
+        s = _feistel(s, keys, h, mask, false)
+    end
+    s ⊻= one(UInt32)
+    s < n || return 0
+    t = _feistel(s, keys, h, mask, true)
+    while t >= n
+        t = _feistel(t, keys, h, mask, true)
+    end
+    return Int(t) + 1
+end
+
+# Refinement runs: every particle tries x_a + F (x_b - x_c) of three sampled personal bests,
+# crossed with its own best, and keeps it as its best if no worse. Bests stay spread over many
+# valleys while the swarm converges (DEPSO, Zhang & Xie 2003).
+@inline function refine_best(particle, prev, prob, g, opt)
+    S = typeof(particle.position)
+    T = eltype(S)
+    n = length(prev)
+    pick() = @inbounds prev[min(n, unsafe_trunc(Int, rand(T) * n) + 1)].best_position
+    F, CR = cauchy_draw(T(0.65), T(1)), cauchy_draw(T(0.1), T(0.95))
+    y = pick() .+ F .* (pick() .- pick())
+    jr = min(length(S), unsafe_trunc(Int, rand(T) * length(S)) + 1)
+    take = SVector(ntuple(d -> d == jr || rand(T) < CR, Val(length(S))))
+    trial = particle
+    @set! trial.position = min.(max.(S(ifelse.(take, y, particle.best_position)), prob.lb), prob.ub)
+    trial = handle_constraints(trial, prob, g, opt)
+    isless(particle.best_cost, trial.cost) && return particle
+    @set! particle.best_position = trial.position
+    @set! particle.best_cost = trial.cost
+    return particle
+end
+
+# Cauchy(a or b, 0.1), resampled until positive and capped at 1 (as in adaptive DE).
+@inline function cauchy_draw(a::T, b::T) where {T}
+    while true
+        v = (rand(T) < T(0.5) ? a : b) + T(0.1) * tan(T(π) * (rand(T) - T(0.5)))
+        v >= one(T) && return one(T)
+        v > zero(T) && return v
+    end
+    return
+end
+
+# `isless` orders NaN last, so a finite cost replaces a NaN best.
+@inline function record_best(particle)
+    if isless(particle.cost, particle.best_cost)
+        @set! particle.best_position = particle.position
+        @set! particle.best_cost = particle.cost
+    end
+    return particle
+end
+
+# Cost under generation `g`'s penalty weight (no-op without constraints). The weight can
+# reorder a particle's two points, so `rescore` also records the cheaper one as its best.
+@inline score(particle, prob, g, opt, ::Nothing) = particle
+@inline score(particle, prob, g, opt, cons) = handle_constraints(particle, prob, g, opt)
+@inline rescore(particle, prob, g, opt, ::Nothing) = particle
+@inline function rescore(particle, prob, g, opt, cons)
+    particle = handle_constraints(particle, prob, g, opt)
+    best = particle
+    @set! best.position = particle.best_position
+    @set! particle.best_cost = handle_constraints(best, prob, g, opt).cost
+    return record_best(particle)
 end
 
 @inline function handle_constraints(particle, prob, iter, opt)
@@ -121,7 +226,7 @@ end
 @kernel function update_particle_states!(
         prob,
         gpu_particles::AbstractArray{SPSOParticle{T1, T2}}, block_particles, gbest, w,
-        opt::ParallelSyncPSOKernel
+        opt::ParallelSyncPSOKernel, competition
     ) where {T1, T2}
     i = @index(Global, Linear)
     tidx = @index(Local, Linear)
@@ -141,7 +246,9 @@ end
 
     if i <= n
         @inbounds particle = gpu_particles[i]
-        particle = update_particle_state(particle, prob, gbest, w, PSO_C1, PSO_C2, i, opt)
+        particle = competition === nothing ?
+            update_particle_state(particle, prob, gbest, w, PSO_C1, PSO_C2, i, opt) :
+            competitive_update(particle, i, competition, prob, opt)
         @inbounds gpu_particles[i] = particle
         @inbounds costs[tidx] = particle.best_cost
         @inbounds idxs[tidx] = Int32(tidx)
@@ -182,13 +289,15 @@ end
 # https://github.com/JuliaGPU/KernelAbstractions.jl/issues/330
 @kernel function update_particle_states!(
         prob, gpu_particles, gbest, w,
-        opt::ParallelSyncPSOKernel{Backend, T, G, H}
+        opt::ParallelSyncPSOKernel{Backend, T, G, H}, competition
     ) where {Backend <: CPU, T, G, H}
     i = @index(Global, Linear)
 
     @inbounds particle = gpu_particles[i]
 
-    particle = update_particle_state(particle, prob, gbest, w, PSO_C1, PSO_C2, i, opt)
+    particle = competition === nothing ?
+        update_particle_state(particle, prob, gbest, w, PSO_C1, PSO_C2, i, opt) :
+        competitive_update(particle, i, competition, prob, opt)
 
     @inbounds gpu_particles[i] = particle
 end
