@@ -196,7 +196,7 @@ end
     end
     moved(before, after) = count(i -> before[i].position != after[i].position, eachindex(before))
 
-    for refine in (0, 1)
+    for refine in (false, true)
         @test solve(prob, kernel(1000; refine); maxiters = 1000).objective < 1.0f-3
     end
     hybrid = PPS.HybridPSO(; pso = kernel(1000), backend)
@@ -212,11 +212,10 @@ end
         i -> before[i].position == after[i].position && after[i].best_cost < before[i].best_cost,
         eachindex(before)
     )
-    before, after, cache = step(prob, 1000; refine = 1)
+    before, after, _ = step(prob, 1000; refine = true)
     @test moved(before, after) == 500 && improved(before, after) > 0
     @test all(i -> after[i].best_cost <= before[i].best_cost, 1:1000)
     @test improved(step(prob, 1000)[1:2]...) == 0
-    @test cache.refine && !init(prob, kernel(10)).refine
 
     # Pairs are reciprocal and unrestricted; one particle sits out when n is odd.
     pairs(n) = (p = PPS.pairing(n); [PPS.partner(i, n, p) for i in 1:n])
@@ -276,7 +275,7 @@ end
 
     # An always-satisfied constraint does not change the trajectory.
     if GROUP == "CPU"
-        trajectory(p) = (Random.seed!(7); c = init(p, kernel(101; refine = 1)); solve!(c; maxiters = 5); map(q -> q.position, Array(c.particles)))
+        trajectory(p) = (Random.seed!(7); c = init(p, kernel(101; refine = true)); solve!(c; maxiters = 5); map(q -> q.position, Array(c.particles)))
         @test trajectory(prob) == trajectory(problem(rastrigin; cons = (x, p) -> SVector(-one(eltype(x)))))
     end
 end

@@ -30,8 +30,7 @@ function vectorized_solve!(
         maxiters = 100,
         w = 0.7298f0,
         wdamp = 1.0f0,
-        debug = false,
-        refine = false
+        debug = false
     )
     backend = get_backend(gpu_particles)
 
@@ -52,7 +51,7 @@ function vectorized_solve!(
             prob,
             gpu_particles, block_particles,
             gbest,
-            w, opt, competition(buffers, gpu_particles, refine, i);
+            w, opt, competition(buffers, gpu_particles, opt.refine, i);
             ndrange = padded_ndrange
         )
         gbest = _best_particle(block_particles)
@@ -69,8 +68,7 @@ function vectorized_solve!(
         maxiters = 100,
         w = 0.7298f0,
         wdamp = 1.0f0,
-        debug = false,
-        refine = false
+        debug = false
     ) where {Backend <: CPU, T, G, H}
     backend = get_backend(gpu_particles)
 
@@ -82,7 +80,7 @@ function vectorized_solve!(
             prob,
             gpu_particles,
             gbest,
-            w, opt, competition(buffers, gpu_particles, refine, i);
+            w, opt, competition(buffers, gpu_particles, opt.refine, i);
             ndrange = length(gpu_particles)
         )
         best_particle = _best_particle(gpu_particles)
