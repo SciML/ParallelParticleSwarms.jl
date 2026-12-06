@@ -50,7 +50,7 @@ const CSO_PHI = 0.05f0
         if isless((rival.cost, j), (particle.cost, i))
             S = typeof(particle.velocity)
             particle = update_particle_state(
-                particle, prob, rival, rand_static(S), CSO_PHI, one(eltype(S)), g, opt, x̄
+                particle, prob, rival, rand_static(S), eltype(S)(CSO_PHI), one(eltype(S)), g, opt, x̄
             )
             particle = record_best(particle)
         end
@@ -60,9 +60,18 @@ end
 
 # Pairs are computed per thread: a keyed Feistel permutation of 0:n-1 (cycle-walked from
 # 0:2^2h-1) gives each particle a position, and positions 2k and 2k + 1 are partners.
-pairing(n) = (ntuple(_ -> rand(UInt32), Val(4)), max(1, cld(ndigits(n - 1; base = 2), 2)))
+pairing(n) = (ntuple(_ -> rand(UInt32), Val(8)), max(1, cld(ndigits(n - 1; base = 2), 2)))
 
-@inline _mix(x, k) = (y = (x ⊻ k) * 0x9e3779b1; y ⊻ (y >> 15))
+# Round function with a full-avalanche finalizer (MurmurHash3's fmix32), so that every partner
+# is about equally likely.
+@inline function _mix(x, k)
+    y = x ⊻ k
+    y ⊻= y >> 16
+    y *= 0x85ebca6b
+    y ⊻= y >> 13
+    y *= 0xc2b2ae35
+    return y ⊻ (y >> 16)
+end
 
 @inline function _feistel(x, keys, h, mask, inverse)
     l, r = x >> h, x & mask
@@ -95,10 +104,10 @@ end
     S = typeof(particle.position)
     T = eltype(S)
     n = length(prev)
-    pick() = @inbounds prev[min(n, unsafe_trunc(Int, rand(T) * n) + 1)].best_position
+    pick() = @inbounds prev[rand_index(n)].best_position
     F, CR = cauchy_draw(T(0.65), T(1)), cauchy_draw(T(0.1), T(0.95))
     y = pick() .+ F .* (pick() .- pick())
-    jr = min(length(S), unsafe_trunc(Int, rand(T) * length(S)) + 1)
+    jr = rand_index(length(S))
     take = SVector(ntuple(d -> d == jr || rand(T) < CR, Val(length(S))))
     trial = particle
     @set! trial.position = min.(max.(S(ifelse.(take, y, particle.best_position)), prob.lb), prob.ub)
@@ -107,6 +116,18 @@ end
     @set! particle.best_position = trial.position
     @set! particle.best_cost = trial.cost
     return particle
+end
+
+# Uniform draw from 1:n (n ≤ 2^32) by rejection on a random word, so that the count is never
+# rounded to the coordinate type.
+@inline function rand_index(n)
+    m = UInt32(n)
+    t = (zero(UInt32) - m) % m
+    while true
+        r = rand(UInt32)
+        r >= t && return Int(r % m) + 1
+    end
+    return 0
 end
 
 # Cauchy(a or b, 0.1), resampled until positive and capped at 1 (as in adaptive DE).

@@ -217,9 +217,29 @@ end
     @test all(i -> after[i].best_cost <= before[i].best_cost, 1:1000)
     @test improved(step(prob, 1000)[1:2]...) == 0
 
+    # Donor indices are drawn from the whole swarm, never rounded to the coordinate type:
+    # Float16 cannot hold 65,536, and its spacing above 2,048 skips most indices.
+    @test Set(PPS.rand_index(5) for _ in 1:1000) == Set(1:5)
+    draws = [PPS.rand_index(65_536) for _ in 1:200_000]
+    @test all(in(1:65_536), draws) && any(>(65_504), draws) && any(isodd, filter(>(4096), draws))
+    if GROUP == "CPU"
+        H = SVector{2, Float16}
+        half = OptimizationProblem{false}(
+            OptimizationFunction{false}((x, p) -> sum(abs2, x)), H(1, 1), nothing; lb = H(-2, -2), ub = H(2, 2)
+        )
+        cache = init(half, kernel(65_536; refine = true))
+        solve!(cache; maxiters = 1)
+        @test all(p -> isfinite(p.best_cost) && all(abs.(p.position) .<= 2), Array(cache.particles))
+    end
+
     # Pairs are reciprocal and unrestricted; one particle sits out when n is odd.
     pairs(n) = (p = PPS.pairing(n); [PPS.partner(i, n, p) for i in 1:n])
     @test Set(pairs(6)[1] for _ in 1:200) == Set(2:6)
+    counts = zeros(Int, 100)
+    for _ in 1:20_000
+        counts[PPS.partner(1, 100, PPS.pairing(100))] += 1
+    end
+    @test counts[1] == 0 && maximum(counts) < 2 * 20_000 / 99
     @test count(iszero, pairs(7)) == 1
     partner = pairs(50_000)
     @test all(i -> partner[partner[i]] == i, eachindex(partner))
