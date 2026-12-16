@@ -39,8 +39,8 @@ const PSO_C2 = 1.4962f0
 end
 
 # Competitive learning (Cheng & Jin, 2015): in each random pair the loser learns from the
-# winner and the swarm mean. `prev` is the generation's snapshot, so both see the same costs.
-const CSO_PHI = 0.05f0
+# winner and the swarm mean, weighted by `opt.φ`. `prev` is the generation's snapshot, so both
+# see the same costs.
 
 @inline function competitive_update(particle, i, (prev, pairs, x̄, refine, g), prob, opt)
     particle = rescore(particle, prob, g, opt, prob.f.cons)
@@ -50,7 +50,7 @@ const CSO_PHI = 0.05f0
         if isless((rival.cost, j), (particle.cost, i))
             S = typeof(particle.velocity)
             particle = update_particle_state(
-                particle, prob, rival, rand_static(S), eltype(S)(CSO_PHI), one(eltype(S)), g, opt, x̄
+                particle, prob, rival, rand_static(S), eltype(S)(opt.φ), one(eltype(S)), g, opt, x̄
             )
             particle = record_best(particle)
         end

@@ -217,6 +217,16 @@ end
     @test all(i -> after[i].best_cost <= before[i].best_cost, 1:1000)
     @test improved(step(prob, 1000)[1:2]...) == 0
 
+    # φ pulls losers toward the swarm mean, so a larger φ contracts the swarm faster.
+    function spread(φ)
+        local cache = init(prob, kernel(1000; φ))
+        solve!(cache; maxiters = 20)
+        xs = [p.position for p in Array(cache.particles)]
+        x̄ = sum(xs) / length(xs)
+        return sum(x -> norm(x - x̄), xs) / length(xs)
+    end
+    @test spread(0.5) < spread(0.0)
+
     # Donor indices are drawn from the whole swarm, never rounded to the coordinate type:
     # Float16 cannot hold 65,536, and its spacing above 2,048 skips most indices.
     @test Set(PPS.rand_index(5) for _ in 1:1000) == Set(1:5)

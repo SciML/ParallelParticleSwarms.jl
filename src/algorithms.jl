@@ -84,7 +84,8 @@ end
 
 """
     ParallelSyncPSOKernel(num_particles; backend = CPU(), θ = θ_default,
-        γ = γ_default, h = sqrt, workgroupsize = 256, competitive = false, refine = false)
+        γ = γ_default, h = sqrt, workgroupsize = 256, competitive = false, refine = false,
+        φ = 0.05)
 
 Particle Swarm Optimization that updates particles in parallel and synchronizes
 after each generation to compute the global best position.
@@ -104,6 +105,10 @@ after each generation to compute the global best position.
     meet in random pairs; the better one keeps its place and the other learns from it and
     from the swarm mean instead of from its personal best and the global best. Learning
     from any better peer keeps the swarm diverse on multimodal problems.
+- `φ`: With `competitive = true`, the weight of the pull toward the swarm mean, which is
+    what makes the swarm converge. Cheng & Jin recommend `φ = 0` for up to 100 particles and
+    otherwise `0.14 log10(n) - 0.30 ≤ φ ≤ 0.27 log10(n) - 0.51` for `n` particles, the
+    lower end for non-separable problems (their eq. 26, fitted for `n ≤ 1000`).
 - `refine`: With `competitive = true`, every particle also tries `b_a + F (b_b - b_c)` of
     three sampled personal bests each generation, taking one random coordinate from it and
     each other with probability `CR`, and keeps it as its personal best if the cost is no
@@ -130,6 +135,7 @@ struct ParallelSyncPSOKernel{Backend, T, G, H} <: PSOAlgorithm
     workgroupsize::Int
     competitive::Bool
     refine::Bool
+    φ::Float64
 end
 
 """
@@ -214,15 +220,15 @@ end
 function ParallelSyncPSOKernel(
         num_particles::Int;
         backend = CPU(), θ = θ_default, γ = γ_default, h = sqrt,
-        workgroupsize = 256, competitive = false, refine = false
+        workgroupsize = 256, competitive = false, refine = false, φ = 0.05
     )
     return ParallelSyncPSOKernel(
-        num_particles, backend, θ, γ, h, workgroupsize, competitive, refine
+        num_particles, backend, θ, γ, h, workgroupsize, competitive, refine, φ
     )
 end
 
 ParallelSyncPSOKernel(num_particles::Int, backend, θ, γ, h, workgroupsize::Int) =
-    ParallelSyncPSOKernel(num_particles, backend, θ, γ, h, workgroupsize, false, false)
+    ParallelSyncPSOKernel(num_particles; backend, θ, γ, h, workgroupsize)
 
 function ParallelPSOArray(num_particles::Int; θ = θ_default, γ = γ_default, h = sqrt)
     return ParallelPSOArray(num_particles, θ, γ, h)
