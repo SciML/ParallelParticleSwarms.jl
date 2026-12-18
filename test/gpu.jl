@@ -203,6 +203,11 @@ end
     @test solve(prob, hybrid; maxiters = 100, local_maxiters = 100).objective < 1.0f-3
     @test ParallelSyncPSOKernel(10, backend, PPS.θ_default, PPS.γ_default, sqrt, 256) ==
         ParallelSyncPSOKernel(10; backend)
+    K = ParallelSyncPSOKernel{typeof(backend), typeof(PPS.θ_default), typeof(PPS.γ_default), typeof(sqrt)}
+    @test K(10, backend, PPS.θ_default, PPS.γ_default, sqrt, 256) == ParallelSyncPSOKernel(10; backend)
+    for φ in (0, 0.05f0, 1 // 20)
+        @test kernel(10; φ).φ === Float64(φ)
+    end
 
     # Only losers move, also when costs tie; refinement improves personal bests, not positions.
     for n in (2, 3, 101, 1000), p in (prob, problem((x, p) -> one(eltype(x))))

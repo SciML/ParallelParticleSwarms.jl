@@ -223,12 +223,15 @@ function ParallelSyncPSOKernel(
         workgroupsize = 256, competitive = false, refine = false, φ = 0.05
     )
     return ParallelSyncPSOKernel(
-        num_particles, backend, θ, γ, h, workgroupsize, competitive, refine, φ
+        num_particles, backend, θ, γ, h, workgroupsize, Bool(competitive), Bool(refine),
+        Float64(φ)
     )
 end
 
 ParallelSyncPSOKernel(num_particles::Int, backend, θ, γ, h, workgroupsize::Int) =
     ParallelSyncPSOKernel(num_particles; backend, θ, γ, h, workgroupsize)
+ParallelSyncPSOKernel{B, T, G, H}(num_particles, backend, θ, γ, h, workgroupsize) where {B, T, G, H} =
+    ParallelSyncPSOKernel{B, T, G, H}(num_particles, backend, θ, γ, h, workgroupsize, false, false, 0.05)
 
 function ParallelPSOArray(num_particles::Int; θ = θ_default, γ = γ_default, h = sqrt)
     return ParallelPSOArray(num_particles, θ, γ, h)
