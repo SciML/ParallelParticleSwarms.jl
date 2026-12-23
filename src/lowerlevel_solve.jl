@@ -165,42 +165,44 @@ function vectorized_solve!(
     # main loop
 
     for iter in 1:maxiters
-        Threads.@threads for i in 1:num_particles
-            particles[i].velocity .= w .* particles[i].velocity .+
-                c1 .* rand.(rand_eltype) .*
-                (
-                particles[i].best_position .-
-                    particles[i].position
-            ) .+
-                c2 .* rand.(rand_eltype) .*
-                (gbest.position .- particles[i].position)
+        let inertia = w
+            Threads.@threads for i in 1:num_particles
+                particles[i].velocity .= inertia .* particles[i].velocity .+
+                    c1 .* rand.(rand_eltype) .*
+                    (
+                    particles[i].best_position .-
+                        particles[i].position
+                ) .+
+                    c2 .* rand.(rand_eltype) .*
+                    (gbest.position .- particles[i].position)
 
-            particles[i].position .= particles[i].position .+ particles[i].velocity
-            particles[i].position .= max.(particles[i].position, prob.lb)
-            particles[i].position .= min.(particles[i].position, prob.ub)
+                particles[i].position .= particles[i].position .+ particles[i].velocity
+                particles[i].position .= max.(particles[i].position, prob.lb)
+                particles[i].position .= min.(particles[i].position, prob.ub)
 
-            if !isnothing(prob.f.cons)
-                penalty = calc_penalty(
-                    particles[i].position,
-                    prob,
-                    iter + 1,
-                    opt.θ,
-                    opt.γ,
-                    opt.h
-                )
-                particles[i].cost = prob.f(particles[i].position, prob.p) + penalty
-            else
-                particles[i].cost = prob.f(particles[i].position, prob.p)
-            end
+                if !isnothing(prob.f.cons)
+                    penalty = calc_penalty(
+                        particles[i].position,
+                        prob,
+                        iter + 1,
+                        opt.θ,
+                        opt.γ,
+                        opt.h
+                    )
+                    particles[i].cost = prob.f(particles[i].position, prob.p) + penalty
+                else
+                    particles[i].cost = prob.f(particles[i].position, prob.p)
+                end
 
-            if particles[i].cost < particles[i].best_cost
-                copy!(particles[i].best_position, particles[i].position)
-                particles[i].best_cost = particles[i].cost
+                if particles[i].cost < particles[i].best_cost
+                    copy!(particles[i].best_position, particles[i].position)
+                    particles[i].best_cost = particles[i].cost
 
-                ## Possible race condition here
-                if particles[i].best_cost < gbest.cost
-                    copy!(gbest.position, particles[i].best_position)
-                    gbest.cost = particles[i].best_cost
+                    ## Possible race condition here
+                    if particles[i].best_cost < gbest.cost
+                        copy!(gbest.position, particles[i].best_position)
+                        gbest.cost = particles[i].best_cost
+                    end
                 end
             end
         end
