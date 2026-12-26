@@ -61,21 +61,6 @@ mutable struct MPSOGBest{T}
     cost::T
 end
 
-## required overloads for min or max computation on particles
-function Base.isless(
-        a::ParallelParticleSwarms.SPSOParticle{T1, T2},
-        b::ParallelParticleSwarms.SPSOParticle{T1, T2}
-    ) where {T1, T2}
-    return a.best_cost < b.best_cost
-end
-
-function Base.isless(
-        a::ParallelParticleSwarms.SPSOGBest{T1, T2},
-        b::ParallelParticleSwarms.SPSOGBest{T1, T2}
-    ) where {T1, T2}
-    return a.cost < b.cost
-end
-
 # Reduce over scalar costs instead of whole particles: large-dimension particles
 # overflow GPU shared memory in `minimum`, giving a zero-thread launch.
 # Candidates are ranked by `isless` on (cost, index): NaN sorts after every number,
@@ -105,23 +90,6 @@ function _best_particle(ps::Array)
         end
     end
     return @inbounds ps[best]
-end
-
-function Base.typemax(::Type{ParallelParticleSwarms.SPSOParticle{T1, T2}}) where {T1, T2}
-    return ParallelParticleSwarms.SPSOParticle{T1, T2}(
-        similar(T1),
-        similar(T1),
-        typemax(T2),
-        similar(T1),
-        typemax(T2)
-    )
-end
-
-function Base.typemax(::Type{ParallelParticleSwarms.SPSOGBest{T1, T2}}) where {T1, T2}
-    return ParallelParticleSwarms.SPSOGBest{T1, T2}(
-        similar(T1),
-        typemax(T2)
-    )
 end
 
 include("./nelder_mead.jl")
