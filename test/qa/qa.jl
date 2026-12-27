@@ -63,3 +63,14 @@ run_qa(
         @test isdefined(ParallelParticleSwarms, name)
     end
 end
+
+@testset "ParallelPSOArray stepping inference" begin
+    f(x, p) = sum(abs2, x)
+    prob = OptimizationProblem(f, Float32[0, 1]; lb = fill(-2.0f0, 2), ub = fill(2.0f0, 2))
+    alg = ParallelPSOArray(4)
+    gbest, particles = ParallelParticleSwarms.init_particles(prob, alg, typeof(prob.u0))
+
+    JET.@test_opt target_modules = (ParallelParticleSwarms,) ParallelParticleSwarms.vectorized_solve!(
+        prob, gbest, particles, alg; maxiters = 1
+    )
+end
