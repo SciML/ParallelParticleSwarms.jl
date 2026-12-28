@@ -276,13 +276,13 @@ function init_particles(prob, opt, ::Type{T}) where {T <: AbstractArray}
     gbest = MPSOGBest(gbest_position, cost_func(gbest_position, prob.p))
 
     positions = unbounded ? nothing : QuasiMonteCarlo.sample(num_particles, lb, ub, LatinHypercubeSample())
-    return init_array_particles!(gbest, prob, positions, num_particles)
+    return init_array_particles!(gbest, prob, positions, opt)
 end
 
-function init_array_particles!(gbest, prob, positions, num_particles)
+function init_array_particles!(gbest, prob, positions, opt)
     dim = length(prob.u0)
     cost_func = prob.f
-    particles = map(1:num_particles) do i
+    particles = map(1:opt.num_particles) do i
         if positions === nothing
             position = Array{eltype(prob.u0), 1}(undef, dim)
             for j in 1:dim
@@ -292,6 +292,9 @@ function init_array_particles!(gbest, prob, positions, num_particles)
                     position[j] = rand(eltype(prob.u0))
                 end
             end
+        elseif opt isa SerialPSO
+            # Serial updates replace the position with a fresh vector.
+            position = positions[:, i]
         else
             position = @view positions[:, i]
         end
