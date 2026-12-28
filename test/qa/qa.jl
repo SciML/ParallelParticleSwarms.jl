@@ -74,3 +74,10 @@ end
         prob, gbest, particles, alg; maxiters = 1
     )
 end
+
+@testset "ODE PSO loss reduction inference" begin
+    data = fill(ParallelParticleSwarms.SVector(1.0f0, 2.0f0), 2)
+    us = fill(ParallelParticleSwarms.SVector(0.0f0, 0.0f0), 2, 3)
+    losses = zeros(Float32, 3)
+    JET.@test_opt target_modules = (ParallelParticleSwarms,) ParallelParticleSwarms._reduce_losses!(losses, data, us)
+end

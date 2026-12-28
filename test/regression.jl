@@ -412,3 +412,17 @@ end
     expected = vec(sum(map(x -> sum(x .^ 2), gpu_data .- us), dims = 1))
     @test vec(losses_2d) == expected
 end
+
+@testset "_reduce_losses! preserves squared residuals" begin
+    data = [SVector(1.0 + 2.0im), SVector(2.0 - 1.0im)]
+    us = reshape([SVector(0.0im), SVector(1.0im), SVector(1.0im), SVector(1.0 + 0.0im)], 2, 2)
+    losses = fill(ComplexF64(NaN), 2)
+
+    @test ParallelParticleSwarms._reduce_losses!(losses, data, us) === losses
+    @test losses == ComplexF64[-3.0 - 4.0im, 0.0]
+
+    empty_data = similar(data, 0)
+    empty_us = similar(us, 0, 2)
+    @test ParallelParticleSwarms._reduce_losses!(losses, empty_data, empty_us) == zeros(ComplexF64, 2)
+    @test_throws DimensionMismatch ParallelParticleSwarms._reduce_losses!(losses, data, similar(us, 3, 2))
+end
