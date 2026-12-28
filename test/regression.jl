@@ -2,6 +2,31 @@ using ParallelParticleSwarms, StaticArrays, SciMLBase, Test, LinearAlgebra, Rand
     KernelAbstractions
 using QuasiMonteCarlo
 
+@testset "ParallelPSOArray particle storage" begin
+    f(x, p) = sum(abs2, x)
+    alg = ParallelPSOArray(4)
+    for bounded in (true, false)
+        lb = fill(bounded ? -2.0f0 : -Inf32, 2)
+        ub = fill(bounded ? 2.0f0 : Inf32, 2)
+        prob = OptimizationProblem(f, Float32[0, 1]; lb, ub)
+        gbest, particles = ParallelParticleSwarms.init_particles(prob, alg, typeof(prob.u0))
+
+        @test isconcretetype(eltype(particles))
+        @test all(isconcretetype, fieldtypes(eltype(particles)))
+        @test all(isconcretetype, fieldtypes(typeof(gbest)))
+        @test particles[1].position isa (bounded ? SubArray : Vector)
+        @test particles[1].best_position isa Vector
+        @test particles[1].best_position == particles[1].position
+        @test particles[1].best_position !== particles[1].position
+
+        sol = solve(prob, alg; maxiters = 0)
+        @test sol.objective <= minimum(x -> f(x, prob.p), sol.original)
+    end
+
+    prob = OptimizationProblem(f, Float32[0, 1])
+    @test_throws BoundsError solve(prob, ParallelPSOArray(0); maxiters = 0)
+end
+
 @testset "Rosenbrock test dimension = $(N)" for N in 2:3
 
     ## Solving the rosenbrock problem
