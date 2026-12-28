@@ -426,3 +426,18 @@ end
     @test ParallelParticleSwarms._reduce_losses!(losses, empty_data, empty_us) == zeros(ComplexF64, 2)
     @test_throws DimensionMismatch ParallelParticleSwarms._reduce_losses!(losses, data, similar(us, 3, 2))
 end
+
+@testset "_reduce_losses! CPU allocation budget" begin
+    m, n = 128, 256
+    data = fill(SVector(1.0f0, 2.0f0), m)
+    us = [SVector(Float32(j), 0.0f0) for _ in 1:m, j in 1:n]
+    losses = fill(NaN32, n)
+
+    ParallelParticleSwarms._reduce_losses!(losses, data, us)
+    fill!(losses, NaN32)
+    allocated = @allocated ParallelParticleSwarms._reduce_losses!(losses, data, us)
+
+    @test losses == Float32[m * ((1 - j)^2 + 4) for j in 1:n]
+    # A 128 × 256 matrix of SVector{2, Float32} residuals uses 262,144 bytes.
+    @test allocated < m * n * sizeof(eltype(us))
+end
