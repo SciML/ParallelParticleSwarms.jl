@@ -27,6 +27,37 @@ using QuasiMonteCarlo
     @test_throws BoundsError solve(prob, ParallelPSOArray(0); maxiters = 0)
 end
 
+@testset "SerialPSO vector and static positions" begin
+    f(x, _) = x[1]^2 + x[2]^2
+    alg = SerialPSO(4)
+    inputs = ([0.0, 1.0], SVector(0.0, 1.0))
+    @testset "$(typeof(x0)), bounded=$bounded" for x0 in inputs, bounded in (true, false)
+        lb = bounded ? map(_ -> -2.0, x0) : nothing
+        ub = bounded ? map(_ -> 2.0, x0) : nothing
+        optf = OptimizationFunction{false}(f, SciMLBase.NoAD())
+        prob = OptimizationProblem{false}(optf, x0, nothing; lb, ub)
+        sol = solve(prob, alg; maxiters = 1)
+
+        @test sol.u isa typeof(x0)
+        @test length(sol.original) == alg.num_particles
+        @test all(x -> x isa typeof(x0), sol.original)
+        @test sol.objective == f(sol.u, prob.p) <= minimum(x -> f(x, prob.p), sol.original)
+        if bounded
+            @test all(x -> all(y -> -2.0 <= y <= 2.0, x), sol.original)
+        end
+    end
+end
+
+@testset "Static PSO random factors follow scalar draws" begin
+    Random.seed!(123)
+    expected = SVector(rand(Float32), rand(Float32))
+    next_draw = rand(Float32)
+
+    Random.seed!(123)
+    @test ParallelParticleSwarms.rand_factor(zero(expected)) === expected
+    @test rand(Float32) === next_draw
+end
+
 @testset "Rosenbrock test dimension = $(N)" for N in 2:3
 
     ## Solving the rosenbrock problem

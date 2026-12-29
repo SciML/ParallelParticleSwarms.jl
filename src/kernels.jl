@@ -9,16 +9,19 @@ const PSO_C2 = 1.4962f0
 @inline rand_static(::Type{S}) where {S <: SArray} =
     S(ntuple(_ -> rand(eltype(S)), Val(length(S))))
 
+@inline rand_factor(v::SArray) = rand_static(typeof(v))
+@inline rand_factor(v::Vector) = rand(eltype(v), length(v))
+
 @inline function update_particle_state(
         particle, prob, gbest, w, c1, c2, iter, opt, pbest = particle.best_position
     )
     updated_velocity = w .* particle.velocity .+
-        c1 .* rand_static(typeof(particle.velocity)) .*
+        c1 .* rand_factor(particle.velocity) .*
         (
         pbest -
             particle.position
     ) .+
-        c2 .* rand_static(typeof(particle.velocity)) .*
+        c2 .* rand_factor(particle.velocity) .*
         (gbest.position - particle.position)
 
     @set! particle.velocity = updated_velocity
