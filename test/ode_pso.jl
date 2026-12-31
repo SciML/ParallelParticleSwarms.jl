@@ -19,3 +19,21 @@ include("./utils.jl")
         @test Array(single)[1].position == clamp.(x, lb, ub)
     end
 end
+
+@testset "ODE PSO loss reduction on the selected backend" begin
+    data_host = [SVector(1.0f0, 2.0f0), SVector(-1.0f0, 1.0f0)]
+    us_host = reshape(
+        [SVector(0.0f0, 1.0f0), SVector(1.0f0, 1.0f0), SVector(1.0f0, 2.0f0), SVector(0.0f0, 0.0f0)],
+        2, 2
+    )
+    data = KernelAbstractions.allocate(backend, eltype(data_host), size(data_host))
+    us = KernelAbstractions.allocate(backend, eltype(us_host), size(us_host))
+    copyto!(data, data_host)
+    copyto!(us, us_host)
+
+    for dims in ((2,), (1, 2))
+        losses = KernelAbstractions.allocate(backend, Float32, dims)
+        @test ParallelParticleSwarms._reduce_losses!(losses, data, us) === losses
+        @test vec(Array(losses)) == Float32[6, 2]
+    end
+end
