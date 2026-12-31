@@ -49,15 +49,15 @@ struct SPSOGBest{T1, T2 <: eltype(T1)}
     cost::T2
 end
 
-mutable struct MPSOParticle{T}
-    position::AbstractArray{T}
-    velocity::AbstractArray{T}
+mutable struct MPSOParticle{T, P <: AbstractArray{T}, V <: AbstractArray{T}, B <: AbstractArray{T}}
+    position::P
+    velocity::V
     cost::T
-    best_position::AbstractArray{T}
+    best_position::B
     best_cost::T
 end
-mutable struct MPSOGBest{T}
-    position::AbstractArray{T}
+mutable struct MPSOGBest{T, P <: AbstractArray{T}}
+    position::P
     cost::T
 end
 
