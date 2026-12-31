@@ -2,6 +2,62 @@ using ParallelParticleSwarms, StaticArrays, SciMLBase, Test, LinearAlgebra, Rand
     KernelAbstractions
 using QuasiMonteCarlo
 
+@testset "ParallelPSOArray particle storage" begin
+    f(x, p) = sum(abs2, x)
+    alg = ParallelPSOArray(4)
+    for bounded in (true, false)
+        lb = fill(bounded ? -2.0f0 : -Inf32, 2)
+        ub = fill(bounded ? 2.0f0 : Inf32, 2)
+        prob = OptimizationProblem(f, Float32[0, 1]; lb, ub)
+        gbest, particles = ParallelParticleSwarms.init_particles(prob, alg, typeof(prob.u0))
+
+        @test isconcretetype(eltype(particles))
+        @test all(isconcretetype, fieldtypes(eltype(particles)))
+        @test all(isconcretetype, fieldtypes(typeof(gbest)))
+        @test particles[1].position isa (bounded ? SubArray : Vector)
+        @test particles[1].best_position isa Vector
+        @test particles[1].best_position == particles[1].position
+        @test particles[1].best_position !== particles[1].position
+
+        sol = solve(prob, alg; maxiters = 0)
+        @test sol.objective <= minimum(x -> f(x, prob.p), sol.original)
+    end
+
+    prob = OptimizationProblem(f, Float32[0, 1])
+    @test_throws BoundsError solve(prob, ParallelPSOArray(0); maxiters = 0)
+end
+
+@testset "SerialPSO vector and static positions" begin
+    f(x, _) = x[1]^2 + x[2]^2
+    alg = SerialPSO(4)
+    inputs = ([0.0, 1.0], SVector(0.0, 1.0))
+    @testset "$(typeof(x0)), bounded=$bounded" for x0 in inputs, bounded in (true, false)
+        lb = bounded ? map(_ -> -2.0, x0) : nothing
+        ub = bounded ? map(_ -> 2.0, x0) : nothing
+        optf = OptimizationFunction{false}(f, SciMLBase.NoAD())
+        prob = OptimizationProblem{false}(optf, x0, nothing; lb, ub)
+        sol = solve(prob, alg; maxiters = 1)
+
+        @test sol.u isa typeof(x0)
+        @test length(sol.original) == alg.num_particles
+        @test all(x -> x isa typeof(x0), sol.original)
+        @test sol.objective == f(sol.u, prob.p) <= minimum(x -> f(x, prob.p), sol.original)
+        if bounded
+            @test all(x -> all(y -> -2.0 <= y <= 2.0, x), sol.original)
+        end
+    end
+end
+
+@testset "Static PSO random factors follow scalar draws" begin
+    Random.seed!(123)
+    expected = SVector(rand(Float32), rand(Float32))
+    next_draw = rand(Float32)
+
+    Random.seed!(123)
+    @test ParallelParticleSwarms.rand_factor(zero(expected)) === expected
+    @test rand(Float32) === next_draw
+end
+
 @testset "Rosenbrock test dimension = $(N)" for N in 2:3
 
     ## Solving the rosenbrock problem

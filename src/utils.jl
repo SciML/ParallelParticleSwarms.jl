@@ -176,7 +176,6 @@ function init_particles(prob, opt, ::Type{T}) where {T <: AbstractArray}
     lb = prob.lb
     ub = prob.ub
     cost_func = prob.f
-    p = prob.p
     num_particles = opt.num_particles
 
     unbounded = lb === nothing || (all(isinf, lb) && all(isinf, ub))
@@ -195,12 +194,15 @@ function init_particles(prob, opt, ::Type{T}) where {T <: AbstractArray}
     end
     gbest = MPSOGBest(gbest_position, cost_func(gbest_position, prob.p))
 
-    particles = MPSOParticle[]
-
     positions = unbounded ? nothing : QuasiMonteCarlo.sample(num_particles, lb, ub, LatinHypercubeSample())
+    return init_array_particles!(gbest, prob, positions, opt)
+end
 
-    for i in 1:num_particles
-        if unbounded
+function init_array_particles!(gbest, prob, positions, opt)
+    dim = length(prob.u0)
+    cost_func = prob.f
+    particles = map(1:opt.num_particles) do i
+        if positions === nothing
             position = Array{eltype(prob.u0), 1}(undef, dim)
             for j in 1:dim
                 if abs(prob.u0[j]) > 0
@@ -209,6 +211,9 @@ function init_particles(prob, opt, ::Type{T}) where {T <: AbstractArray}
                     position[j] = rand(eltype(prob.u0))
                 end
             end
+        elseif opt isa SerialPSO
+            # Serial updates replace the position with a fresh vector.
+            position = positions[:, i]
         else
             position = @view positions[:, i]
         end
@@ -216,14 +221,13 @@ function init_particles(prob, opt, ::Type{T}) where {T <: AbstractArray}
         cost = cost_func(position, prob.p)
         best_position = copy(position)
         best_cost = copy(cost)
-        push!(particles, MPSOParticle(position, velocity, cost, best_position, best_cost))
-
         if best_cost < gbest.cost
             gbest.position = copy(best_position)
             gbest.cost = copy(best_cost)
         end
+        return MPSOParticle(position, velocity, cost, best_position, best_cost)
     end
-    return gbest, convert(Vector{typeof(particles[1])}, particles)
+    return gbest, particles
 end
 
 function check_init_bounds(prob)
